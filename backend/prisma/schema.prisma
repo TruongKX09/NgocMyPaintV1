@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// Chi nhánh & Phân quyền
+// ============================================
+
+model Store {
+  id        String   @id @default(cuid())
+  name      String
+  address   String?
+  phone     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users      UserStore[]
+  inventory  Inventory[]
+  orders     Order[]
+  stockEntries StockEntry[]
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  STAFF
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  stores       UserStore[]
+  orders       Order[]
+  stockEntries StockEntry[]
+}
+
+model UserStore {
+  id      String @id @default(cuid())
+  userId  String
+  storeId String
+  role    Role
+
+  user  User  @relation(fields: [userId], references: [id])
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@unique([userId, storeId])
+}
+
+// ============================================
+// Sản phẩm
+// ============================================
+
+model Category {
+  id       String @id @default(cuid())
+  name     String
+  parentId String?
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+}
+
+model Brand {
+  id       String    @id @default(cuid())
+  name     String    @unique
+  products Product[]
+}
+
+enum PaintType {
+  INTERIOR
+  EXTERIOR
+  WATERPROOF
+  PRIMER
+  WOOD
+  METAL
+  OTHER
+}
+
+model Product {
+  id          String    @id @default(cuid())
+  sku         String    @unique
+  name        String
+  barcode     String?
+  paintType   PaintType @default(OTHER)
+  colorCode   String?
+  colorName   String?
+  description String?
+  imageUrl    String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  categoryId String?
+  brandId    String?
+
+  category Category? @relation(fields: [categoryId], references: [id])
+  brand    Brand?    @relation(fields: [brandId], references: [id])
+
+  units       ProductUnit[]
+  inventory   Inventory[]
+  orderItems  OrderItem[]
+  stockItems  StockItem[]
+  comboItems  ComboItem[]  @relation("ComboProduct")
+  partOfCombos ComboItem[] @relation("ComboChild")
+}
+
+model ProductUnit {
+  id             String  @id @default(cuid())
+  productId      String
+  unitName       String
+  conversionRate Decimal @default(1)
+  purchasePrice  Decimal @default(0)
+  retailPrice    Decimal @default(0)
+  dealerPrice    Decimal @default(0)
+  isBaseUnit     Boolean @default(false)
+
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([productId, unitName])
+}
+
+model ComboItem {
+  id            String @id @default(cuid())
+  comboProductId String
+  childProductId String
+  quantity       Int    @default(1)
+
+  comboProduct Product @relation("ComboProduct", fields: [comboProductId], references: [id])
+  childProduct Product @relation("ComboChild", fields: [childProductId], references: [id])
+}
+
+// ============================================
+// Kho hàng
+// ============================================
+
+model Inventory {
+  id        String  @id @default(cuid())
+  productId String
+  storeId   String
+  quantity  Decimal @default(0)
+
+  product Product @relation(fields: [productId], references: [id])
+  store   Store   @relation(fields: [storeId], references: [id])
+
+  @@unique([productId, storeId])
+}
+
+model Supplier {
+  id      String  @id @default(cuid())
+  name    String
+  phone   String?
+  address String?
+  email   String?
+
+  stockEntries StockEntry[]
+}
+
+model StockEntry {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  storeId    String
+  supplierId String?
+  userId     String
+  note       String?
+  totalAmount Decimal @default(0)
+  createdAt  DateTime @default(now())
+
+  store    Store     @relation(fields: [storeId], references: [id])
+  supplier Supplier? @relation(fields: [supplierId], references: [id])
+  user     User      @relation(fields: [userId], references: [id])
+  items    StockItem[]
+}
+
+model StockItem {
+  id           String  @id @default(cuid())
+  stockEntryId String
+  productId    String
+  unitName     String
+  quantity     Decimal
+  unitPrice    Decimal
+
+  stockEntry StockEntry @relation(fields: [stockEntryId], references: [id])
+  product    Product    @relation(fields: [productId], references: [id])
+}
+
+// ============================================
+// Khách hàng & Công nợ
+// ============================================
+
+enum CustomerType {
+  RETAIL
+  DEALER
+  CONTRACTOR
+}
+
+model Customer {
+  id        String       @id @default(cuid())
+  name      String
+  phone     String?
+  address   String?
+  type      CustomerType @default(RETAIL)
+  debtLimit Decimal      @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  orders Order[]
+  debts  Debt[]
+}
+
+model Debt {
+  id         String   @id @default(cuid())
+  customerId String
+  orderId    String?  @unique
+  amount     Decimal
+  paidAmount Decimal  @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer Customer      @relation(fields: [customerId], references: [id])
+  order    Order?        @relation(fields: [orderId], references: [id])
+  payments DebtPayment[]
+}
+
+model DebtPayment {
+  id        String   @id @default(cuid())
+  debtId    String
+  amount    Decimal
+  method    PaymentMethod
+  note      String?
+  createdAt DateTime @default(now())
+
+  debt Debt @relation(fields: [debtId], references: [id])
+}
+
+// ============================================
+// Đơn hàng
+// ============================================
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  DEBT
+}
+
+enum OrderStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model Order {
+  id            String        @id @default(cuid())
+  code          String        @unique
+  storeId       String
+  customerId    String?
+  userId        String
+  status        OrderStatus   @default(COMPLETED)
+  paymentMethod PaymentMethod @default(CASH)
+  subtotal      Decimal       @default(0)
+  discount      Decimal       @default(0)
+  total         Decimal       @default(0)
+  note          String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  store    Store     @relation(fields: [storeId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+  user     User      @relation(fields: [userId], references: [id])
+  items    OrderItem[]
+  debt     Debt?
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  unitName  String
+  quantity  Decimal
+  unitPrice Decimal
+  discount  Decimal @default(0)
+  total     Decimal
+
+  order   Order   @relation(fields: [orderId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+}
